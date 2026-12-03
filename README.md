@@ -2,8 +2,6 @@
 
 Code for the pre-fire (2015–16) vegetation and fuel map of the 2017 Port Hills fire, Christchurch, New Zealand. The map checks and updates the 2012 New Zealand Land Cover Database (LCDB) with LINZ aerial photographs, 2015 LiDAR canopy height and Global Forest Change data, using a U-Net model. It was produced for fire-spread modelling with Prometheus.
 
-Author: Yu (Hooper) Zhou, Lincoln University, 2026.
-
 This repository contains code only. The data are public (see *Data*) or were provided by the project team, and are not included.
 
 ## Pipeline
