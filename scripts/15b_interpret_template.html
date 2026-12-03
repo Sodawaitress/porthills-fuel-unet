@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reference Point Interpretation</title>
+<style>
+  :root { --bg:#f6f4f1; --fg:#222; --muted:#666; --card:#fff; --line:#d8d2ca; --sel:#8c3a2b; --ok:#2e7d32; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#1b1a19; --fg:#eee; --muted:#aaa; --card:#262423; --line:#444; --sel:#e0866f; --ok:#81c784; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.4 -apple-system, system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; gap:16px; align-items:center; padding:10px 16px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header b { font-size:18px; }
+  .bar { flex:1; min-width:160px; height:8px; background:var(--line); border-radius:4px; overflow:hidden; }
+  .bar i { display:block; height:100%; background:var(--ok); width:0; }
+  main { display:grid; grid-template-columns: minmax(0,1.4fr) minmax(0,1fr); gap:16px; padding:16px; }
+  .imgs { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  .imgs figure { margin:0; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px; }
+  .imgs figure.big { grid-column: 1 / 3; }
+  .imgs img { width:100%; display:block; object-fit:contain; }
+  .imgs figure.big img { max-height:56vh; }
+  .imgs figure:not(.big) img { max-height:30vh; }
+  figcaption { color:var(--muted); font-size:12px; margin-top:4px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:12px; }
+  .row { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+  button { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); cursor:pointer; }
+  button.on { border-color:var(--sel); background:var(--sel); color:#fff; }
+  input[type=text] { width:100%; font:inherit; padding:8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  ol { padding-left:18px; margin:6px 0; } li { margin:3px 0; }
+  .muted { color:var(--muted); font-size:12px; }
+  kbd { border:1px solid var(--line); border-radius:3px; padding:0 4px; font-size:12px; }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <b>Point <span id="pid"></span></b><span id="pos" class="muted"></span>
+  <div class="bar"><i id="prog"></i></div><span id="done" class="muted"></span>
+  <button id="prev">← Prev</button><button id="next">Next →</button><button id="todo">Next unfilled (U)</button>
+  <button id="export">Export CSV</button><label class="muted"><input type="file" id="imp" accept=".csv" hidden><button id="impbtn">Import CSV</button></label>
+</header>
+<main>
+  <div class="imgs">
+    <figure class="big" id="f75"><img id="i75" alt="7.5 cm true colour"><figcaption>7.5 cm true colour, 40 m wide (Jan–Feb 2016). Red square = 10 m reference cell.</figcaption></figure>
+    <figure><img id="ifc" alt="0.3 m false colour"><figcaption>0.3 m false colour (NIR = red), 100 m wide</figcaption></figure>
+    <figure><img id="itc" alt="0.3 m true colour"><figcaption>0.3 m true colour, 100 m wide</figcaption></figure>
+  </div>
+  <div class="panel">
+    <div><b>Class</b> — dominant (&gt; 50%) fuel layer that would carry fire in the red square</div>
+    <div class="row" id="cls"></div>
+    <div><b>Confidence</b></div>
+    <div class="row" id="conf"></div>
+    <div><b>Notes</b> <span class="muted">(e.g. mixed P1; CHM checked)</span></div>
+    <input type="text" id="notes" placeholder="optional">
+    <p class="muted">Keys: <kbd>1</kbd>–<kbd>7</kbd> class · <kbd>Q</kbd>/<kbd>W</kbd>/<kbd>E</kbd> confidence H/M/L · <kbd>Enter</kbd> or <kbd>→</kbd> next · <kbd>←</kbd> prev · <kbd>U</kbd> next unfilled. Saved automatically in this browser; export the CSV regularly.</p>
+    <hr style="border:0;border-top:1px solid var(--line)">
+    <b>Decision key</b> <span class="muted">(Clifford et al. 2013, p.6)</span>
+    <ol>
+      <li>Mostly buildings, sealed road, water, bare rock → <b>O</b></li>
+      <li>Mostly conifer (dark, star-shaped crowns, shadows):
+        stumps / slash / brown debris, few live crowns → <b>H</b>;
+        planted rows with grass or ground visible between crowns → <b>P1</b>;
+        crowns touching, no ground visible → <b>P2</b></li>
+      <li>Mostly native broadleaf (rounded irregular crowns, mixed greens, clumpy) → <b>S2</b></li>
+      <li>Mostly gorse / broom / manuka (dense uniform dark olive "blanket", sharp edges, yellow flowers in spring; manuka fine grey-green) → <b>S1</b></li>
+      <li>Mostly grass (smooth, uniform, green or straw, tracks) → <b>G</b></li>
+    </ol>
+    <p class="muted">Mixed cell: pick the class covering &gt; 50%, write "mixed + second class" in notes, confidence M.</p>
+  </div>
+</main>
+<script>
+const POINTS = __POINTS__;
+const CLASSES = ["G","S1","S2","P1","P2","H","O"];
+const CONFS = [["H","Q"],["M","W"],["L","E"]];
+const TRAIN = location.pathname.includes("/train/");            // training points use their own storage and file name
+const KEY = TRAIN ? "porthills_train_2016" : "porthills_ref_2016";
+let data = {}; try { data = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { data = {}; }
+let i = 0;
+const $ = id => document.getElementById(id);
+function save() { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) {} }
+function rec() { const id = POINTS[i].id; return data[id] || (data[id] = {ref_class:"", confidence:"", notes:""}); }
+function render() {
+  const p = POINTS[i], r = rec();
+  $("pid").textContent = p.id; $("pos").textContent = `(${i + 1} of ${POINTS.length})`;
+  $("f75").style.display = p.has75 ? "" : "none";
+  if (p.has75) $("i75").src = `chips/${p.id}_75.jpg`;
+  $("ifc").src = `chips/${p.id}_fc.jpg`; $("itc").src = `chips/${p.id}_tc.jpg`;
+  document.querySelectorAll("#cls button").forEach(b => b.classList.toggle("on", b.dataset.v === r.ref_class));
+  document.querySelectorAll("#conf button").forEach(b => b.classList.toggle("on", b.dataset.v === r.confidence));
+  $("notes").value = r.notes;
+  const n = POINTS.filter(q => (data[q.id] || {}).ref_class).length;
+  $("done").textContent = `${n} / ${POINTS.length} done`; $("prog").style.width = (100 * n / POINTS.length) + "%";
+}
+function set(field, v) { rec()[field] = v; save(); render(); }
+function go(d) { i = Math.min(POINTS.length - 1, Math.max(0, i + d)); render(); }
+function nextTodo() { for (let k = 1; k <= POINTS.length; k++) { const j = (i + k) % POINTS.length; if (!(data[POINTS[j].id] || {}).ref_class) { i = j; return render(); } } }
+CLASSES.forEach((c, k) => { const b = document.createElement("button"); b.dataset.v = c; b.textContent = `${k + 1} ${c}`; b.onclick = () => set("ref_class", c); $("cls").appendChild(b); });
+CONFS.forEach(([c, key]) => { const b = document.createElement("button"); b.dataset.v = c; b.textContent = `${key} ${c}`; b.onclick = () => set("confidence", c); $("conf").appendChild(b); });
+$("notes").oninput = e => { rec().notes = e.target.value; save(); };
+$("prev").onclick = () => go(-1); $("next").onclick = () => go(1); $("todo").onclick = nextTodo;
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") { if (e.key === "Enter") { e.target.blur(); go(1); } return; }
+  const k = e.key.toUpperCase();
+  if (k >= "1" && k <= "7") set("ref_class", CLASSES[+k - 1]);
+  else if (k === "Q" || k === "W" || k === "E") set("confidence", {Q:"H", W:"M", E:"L"}[k]);
+  else if (e.key === "Enter" || e.key === "ArrowRight") go(1);
+  else if (e.key === "ArrowLeft") go(-1);
+  else if (k === "U") nextTodo();
+});
+$("export").onclick = () => {
+  const q = s => `"${String(s || "").replace(/"/g, '""')}"`;
+  const lines = ["id,ref_class,confidence,notes"].concat(POINTS.map(p => { const r = data[p.id] || {}; return [p.id, r.ref_class, r.confidence, q(r.notes)].join(","); }));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n")], {type: "text/csv"}));
+  a.download = TRAIN ? "train_interpretation_2016.csv" : "interpretation_2016.csv"; a.click();
+};
+$("impbtn").onclick = () => $("imp").click();
+$("imp").onchange = async e => {
+  const t = await e.target.files[0].text();
+  t.trim().split(/\r?\n/).slice(1).forEach(line => {
+    const m = line.match(/^(\d+),([^,]*),([^,]*),"?(.*?)"?$/); if (m) data[m[1]] = {ref_class:m[2], confidence:m[3], notes:m[4].replace(/""/g, '"')};
+  });
+  save(); render();
+};
+render();
+</script>
+</body>
+</html>
